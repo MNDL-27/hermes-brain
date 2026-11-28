@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-11-13)
 
 ## Current Position
 
-Phase: 19 complete and verified
-Plan: 19-01 complete
-Status: REF-01 verified; Nyquist compliant
-Last activity: 2026-11-14 — Phase 19 closeout artifacts added; next phase is 20
+Phase: 20 complete and verified (20-VERIFICATION.md; 16 entitlement tests + full suite green)
+Plan: 20-01 complete
+Status: ENT-01 verified; Nyquist compliant
+Last activity: 2026-11-29 — Phase 20 offline signed entitlement (Ed25519, `cryptography` promoted) closed with verification
 
-Next action: `/gsd-discuss-phase 20`, then `/gsd-plan-phase 20`.
+Next action: Phase 20 closeout audit pending; then `/gsd-discuss-phase 21` or `/gsd-complete-milestone` if v1.5 closes here.
 
 
 ## Execution Order (user-confirmed 2026-11-06)
