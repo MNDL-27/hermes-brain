@@ -221,10 +221,11 @@ def test_obsidian_round_trip_and_sqlite_index(tmp_path):
     assert sqlite3.connect(vault / "hermes-brain" / "index.db").execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 2
 
 
-def test_get_adapter_entitlement_and_defaults(tmp_path):
+def test_get_adapter_entitlement_and_defaults(tmp_path, signed_license):
     with pytest.raises(EntitlementError, match="Notion"):
         adapters.get_adapter("obsidian", hermes_home=tmp_path, obsidian_vault=tmp_path)
-    (tmp_path / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    tmp_path.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(tmp_path)
     assert isinstance(adapters.get_adapter("obsidian", hermes_home=tmp_path, obsidian_vault=tmp_path), adapters.ObsidianVaultAdapter)
     assert isinstance(adapters.get_adapter("notion", hermes_home=tmp_path), adapters.NotionAdapter)
     with pytest.raises(ValueError):
@@ -372,13 +373,14 @@ def test_obsidian_v2_redacts_provenance_fields(tmp_path):
 # --- Phase 17: vault-primary provider routing ---
 
 
-def _premium_provider(monkeypatch, tmp_path, *, vault=None, env_only=False):
+def _premium_provider(monkeypatch, tmp_path, *, vault=None, env_only=False, signed_license):
     from notion_brain import bootstrap
 
     monkeypatch.setattr(bootstrap, "ensure_brain", lambda home: {"db_memory": "db1"})
     monkeypatch.setattr(bootstrap, "read_memory_from_disk", lambda home: "")
     monkeypatch.setattr(bootstrap, "read_user_from_disk", lambda home: "")
-    (tmp_path / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    tmp_path.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(tmp_path)
     vault_path = vault or (tmp_path / "vault")
     vault_path.mkdir(parents=True, exist_ok=True)
     if env_only:
@@ -420,8 +422,8 @@ def test_obsidian_supersede_skips_certified_peer(tmp_path):
     assert {row["status"] for row in adapter.list_active("k")} == {"active"}
 
 
-def test_provider_vault_primary_remember_writes_note_not_notion(monkeypatch, tmp_path):
-    provider, vault = _premium_provider(monkeypatch, tmp_path)
+def test_provider_vault_primary_remember_writes_note_not_notion(monkeypatch, tmp_path, signed_license):
+    provider, vault = _premium_provider(monkeypatch, tmp_path, signed_license=signed_license)
     monkeypatch.setattr(store, "create_database_page", lambda *a, **k: pytest.fail("Notion write"))
     monkeypatch.setattr(store, "update_page", lambda *a, **k: pytest.fail("Notion update"))
 
@@ -433,8 +435,8 @@ def test_provider_vault_primary_remember_writes_note_not_notion(monkeypatch, tmp
     assert len(list((vault / "hermes-brain").glob("*.md"))) == 1
 
 
-def test_provider_vault_write_failure_fails_closed(monkeypatch, tmp_path):
-    provider, _ = _premium_provider(monkeypatch, tmp_path)
+def test_provider_vault_write_failure_fails_closed(monkeypatch, tmp_path, signed_license):
+    provider, _ = _premium_provider(monkeypatch, tmp_path, signed_license=signed_license)
     monkeypatch.setattr(
         provider._obsidian_adapter, "remember",
         lambda entry: (_ for _ in ()).throw(RuntimeError("vault unavailable")),
@@ -450,8 +452,8 @@ def test_provider_vault_write_failure_fails_closed(monkeypatch, tmp_path):
     assert result == "Error: Failed to save entry to the Obsidian vault"
 
 
-def test_provider_vault_supersede_retains_history_and_edge(monkeypatch, tmp_path):
-    provider, _ = _premium_provider(monkeypatch, tmp_path)
+def test_provider_vault_supersede_retains_history_and_edge(monkeypatch, tmp_path, signed_license):
+    provider, _ = _premium_provider(monkeypatch, tmp_path, signed_license=signed_license)
 
     provider._tool_remember({"title": "Phone", "content": "Pixel", "subject_key": "device.phone"})
     provider._tool_remember({"title": "Phone", "content": "iPhone", "subject_key": "device.phone"})
@@ -471,8 +473,8 @@ def test_provider_vault_supersede_retains_history_and_edge(monkeypatch, tmp_path
     )
 
 
-def test_provider_vault_certify_flips_truth_and_supersedes_inferred_peer(monkeypatch, tmp_path):
-    provider, _ = _premium_provider(monkeypatch, tmp_path)
+def test_provider_vault_certify_flips_truth_and_supersedes_inferred_peer(monkeypatch, tmp_path, signed_license):
+    provider, _ = _premium_provider(monkeypatch, tmp_path, signed_license=signed_license)
     adapter = provider._obsidian_adapter
     old = adapter.remember({
         "title": "Phone A", "content": "Pixel", "subject_key": "device.phone", "truth": "inferred",
@@ -498,8 +500,8 @@ def test_provider_vault_certify_flips_truth_and_supersedes_inferred_peer(monkeyp
     assert certified["status"] == "active"
 
 
-def test_provider_vault_search_prefers_vault_and_falls_back(monkeypatch, tmp_path):
-    provider, _ = _premium_provider(monkeypatch, tmp_path)
+def test_provider_vault_search_prefers_vault_and_falls_back(monkeypatch, tmp_path, signed_license):
+    provider, _ = _premium_provider(monkeypatch, tmp_path, signed_license=signed_license)
     provider._obsidian_adapter.remember({
         "title": "Vault phone", "content": "Pixel value", "subject_key": "device.phone",
     })
@@ -529,8 +531,8 @@ def test_provider_vault_search_prefers_vault_and_falls_back(monkeypatch, tmp_pat
     assert payload2["items"][0]["id"] == "notion-1"
 
 
-def test_provider_vault_status_and_env_path(monkeypatch, tmp_path):
-    provider, vault = _premium_provider(monkeypatch, tmp_path, env_only=True)
+def test_provider_vault_status_and_env_path(monkeypatch, tmp_path, signed_license):
+    provider, vault = _premium_provider(monkeypatch, tmp_path, env_only=True, signed_license=signed_license)
 
     assert provider._obsidian_adapter is not None
     status = provider.vault_status()
@@ -647,12 +649,13 @@ def test_provider_premium_selection_falls_back_when_unentitled(monkeypatch, tmp_
     assert isinstance(provider._notion_adapter, adapters.NotionAdapter)
 
 
-def test_provider_selects_entitled_obsidian_adapter(monkeypatch, tmp_path):
+def test_provider_selects_entitled_obsidian_adapter(monkeypatch, tmp_path, signed_license):
     from notion_brain import bootstrap
     from notion_brain.provider import NotionBrainProvider
 
     monkeypatch.setattr(bootstrap, "ensure_brain", lambda home: {})
-    (tmp_path / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    tmp_path.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(tmp_path)
     vault = tmp_path / "vault"
     vault.mkdir()
 

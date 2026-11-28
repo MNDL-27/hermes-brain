@@ -1,7 +1,11 @@
+import base64
+import json
 import socket
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import pytest
 
@@ -92,3 +96,35 @@ def _hermetic_offline(monkeypatch, tmp_path):
     monkeypatch.setattr(socket.socket, "connect", _deny_socket_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _deny_socket_connect)
     monkeypatch.setattr(socket, "getaddrinfo", _deny_getaddrinfo)
+
+
+@pytest.fixture
+def signed_license(monkeypatch):
+    """Write a real Ed25519-signed ``hermes_brain.license`` and point the
+    ``HERMES_BRAIN_LICENSE_PUBKEY`` env at its public key.
+
+    Returns a callable ``write(home, *, expires_at=None, features=(...),
+    subject=...)`` — the only test-side way to mint a license. Each call
+    generates a fresh keypair (one license, one key) and configures the
+    env var, so successive calls with different params are independent.
+    """
+    from notion_brain import entitlement  # local import: needs package on path first
+
+    def _write(home, *, expires_at="2099-01-01T00:00:00Z", features=("obsidian",), subject="tester"):
+        private_key = Ed25519PrivateKey.generate()
+        monkeypatch.setenv(
+            entitlement.PUBKEY_ENV,
+            base64.b64encode(private_key.public_key().public_bytes_raw()).decode(),
+        )
+        payload = {
+            "subject": subject,
+            "issued_at": "2026-01-01T00:00:00Z",
+            "expires_at": expires_at,
+            "features": list(features),
+        }
+        body = entitlement.canonical_json(payload)
+        signature = private_key.sign(body)
+        envelope = {"payload": base64.b64encode(body).decode(), "signature": base64.b64encode(signature).decode()}
+        Path(home).joinpath(entitlement.LICENSE_FILENAME).write_text(json.dumps(envelope), encoding="utf-8")
+
+    return _write
