@@ -9,11 +9,10 @@ import json
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from notion_brain import entitlement
 from notion_brain.entitlement import (
-    EntitlementError,
     LICENSE_ENV,
     PUBKEY_ENV,
+    EntitlementError,
     canonical_json,
     is_premium_entitled,
     load_license,
