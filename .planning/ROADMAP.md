@@ -77,7 +77,7 @@ Verification: [v1.4-MILESTONE-AUDIT.md](.planning/milestones/v1.4-MILESTONE-AUDI
 - [x] **Phase 16: Vault Note Schema & Write Operations** — full frontmatter + index v2, idempotent remember, history-preserving supersede, certification, redaction. (completed 2026-11-13)
 - [x] **Phase 17: Vault-Primary Provider Routing** — Memory writes, certification and supersession route to the vault when selected; free tier unchanged; vault config and health. (completed 2026-11-13)
 - [x] **Phase 18: Bidirectional Sync & Migration** — Notion→vault bootstrap; vault→Notion ingest for `agents/memory.md` and `journal/*.md` with state/dedupe. (completed 2026-11-13)
-- [ ] **Phase 19: Section-Aware References** — `note.md#section` catalog locators with retrieval targeting and safe fallback.
+- [x] **Phase 19: Section-Aware References** — `note.md#section` catalog locators with retrieval targeting and safe fallback. (completed 2026-11-14)
 - [ ] **Phase 20: Offline Signed Entitlement** — Ed25519 license verification with expiry/features, `cryptography` dependency, docs and packaging.
 
 ## Phase Details
@@ -134,6 +134,9 @@ Verification: [v1.4-MILESTONE-AUDIT.md](.planning/milestones/v1.4-MILESTONE-AUDI
   1. `note.md#section` locators resolve only inside the vault; traversal and non-markdown targets are rejected.
   2. Retrieval uses the referenced section text; matching is case-insensitive and missing sections fall back to the whole note with a warning.
   3. Catalog output exposes the section locator and tests cover resolution, fallback and rejection.
+
+**Plans**: 1/1 — completed 2026-11-14
+**Verification**: Passed 19-01: REF-01 verified; 100 focused tests and 645-test full suite pass; Ruff and mypy clean. See [19-VERIFICATION.md](phases/19-section-aware-references/19-VERIFICATION.md).
 
 ### Phase 20: Offline Signed Entitlement
 

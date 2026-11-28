@@ -7,12 +7,12 @@ last_updated: "2026-11-12T23:53:14.855Z"
 last_activity: 2026-11-13
 progress:
   total_phases: 5
-  completed_phases: 3
-  total_plans: 3
-  completed_plans: 3
-  percent: 60
-current_phase: 19
-current_phase_name: Section-Aware References
+  completed_phases: 4
+  total_plans: 4
+  completed_plans: 4
+  percent: 80
+current_phase: 20
+current_phase_name: Offline Signed Entitlement
 ---
 
 # Project State
@@ -22,14 +22,16 @@ current_phase_name: Section-Aware References
 See: .planning/PROJECT.md (updated 2026-11-13)
 
 **Core value:** Persistent, structured long-term memory for Hermes agents across 7 Notion databases with strict secret redaction and zero-overhead non-blocking writes.
-**Current focus:** v1.5 Obsidian Vault Backend — Phase 18 (bidirectional sync and migration) is verified. Phase 19 adds section-aware catalog references. Design decisions are in [2026-11-13-obsidian-vault-backend.md](research/2026-11-13-obsidian-vault-backend.md).
+**Current focus:** v1.5 Obsidian Vault Backend — Phases 16–19 are verified. Phase 20 delivers offline signed entitlement. Design decisions are in [2026-11-13-obsidian-vault-backend.md](research/2026-11-13-obsidian-vault-backend.md).
 
 ## Current Position
 
-Phase: 19 context gathered; ready for planning
-Plan: —
-Status: Context gathered; awaiting `/gsd-plan-phase 19`
-Last activity: 2026-11-13 — Phase 19 discussion captured four section decisions
+Phase: 19 complete and verified
+Plan: 19-01 complete
+Status: REF-01 verified; Nyquist compliant
+Last activity: 2026-11-14 — Phase 19 closeout artifacts added; next phase is 20
+
+Next action: `/gsd-discuss-phase 20`, then `/gsd-plan-phase 20`.
 
 
 ## Execution Order (user-confirmed 2026-11-06)
