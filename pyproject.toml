@@ -18,6 +18,9 @@ classifiers = [
 ]
 dependencies = [
     "requests>=2.28",
+    # ENT-01: offline signed license verification (Ed25519) always available in
+    # the base install — no optional extra, no lazy-import guard.
+    "cryptography>=42.0.0",
 ]
 
 [project.scripts]
@@ -40,7 +43,6 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff>=0.9.0",
     "twine>=5.0.0",
-    "cryptography>=42.0.0",
 ]
 
 [tool.setuptools.packages.find]
