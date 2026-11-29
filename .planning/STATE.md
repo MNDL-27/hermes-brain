@@ -2,14 +2,17 @@
 gsd_state_version: "1.0"
 milestone: v1.5
 milestone_name: Obsidian Vault Backend
-status: planning
-last_updated: "2026-11-12T23:53:14.855Z"
-last_activity: 2026-11-13
+status: Awaiting next milestone
+stopped_at: v1.4 completed and archived; all defined milestones shipped
+last_updated: "2026-11-29T12:20:47.860Z"
+last_activity: 2026-11-29
+last_activity_desc: Milestone v1.5 completed and archived
+state_head: eb143b3fd6a672017dd4eed17b472f88349cb624
 progress:
   total_phases: 5
   completed_phases: 4
-  total_plans: 4
-  completed_plans: 4
+  total_plans: 5
+  completed_plans: 5
   percent: 80
 current_phase: 20
 current_phase_name: Offline Signed Entitlement
@@ -26,12 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-13)
 
 ## Current Position
 
-Phase: 20 complete and verified (20-VERIFICATION.md; 16 entitlement tests + full suite green)
-Plan: 20-01 complete
-Status: ENT-01 verified; Nyquist compliant
-Last activity: 2026-11-29 — Phase 20 offline signed entitlement (Ed25519, `cryptography` promoted) closed with verification
-
-Next action: Phase 20 closeout audit pending; then `/gsd-discuss-phase 21` or `/gsd-complete-milestone` if v1.5 closes here.
+Phase: Milestone v1.5 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-11-29 — Milestone v1.5 completed and archived
 
 
 ## Execution Order (user-confirmed 2026-11-06)
@@ -126,9 +127,8 @@ Resume file: `.planning/milestones/v1.4-MILESTONE-AUDIT.md`
 
 ## Operator Next Steps
 
-- Define v1.5 scope, then start it with `/gsd-new-milestone`.
-- Decide separately on merge to `main`, pushing tags and release; PyPI Trusted Publisher registration remains a one-time manual step.
-- Keep the archived v1.0–v1.4 audits as the release evidence trail.
+
+- Start the next milestone with /gsd-new-milestone
 
 
 ## Completed v1.5 plans
