@@ -1,5 +1,18 @@
 # Milestones
 
+## v1.5 Obsidian Vault Backend (Shipped: 2026-11-29)
+
+**Phases completed:** 5 phases, 5 plans, 10 tasks
+
+**Key accomplishments:**
+- Vault notes and the SQLite index now carry the full memory schema, with idempotent writes, history-preserving supersession and protected certification
+- Premium Memory writes, certification and supersession now live in the vault, with fail-closed errors and vault-first retrieval
+- Notion and the vault can now be synced explicitly in both directions, idempotently and without a daemon
+- Catalog references can target markdown sections in Obsidian notes.
+- Premium selection now requires a valid offline Ed25519-signed license.
+
+---
+
 ## v1.4 Semantic Brain Layer (Shipped: 2026-11-13)
 
 **Phases completed:** 4 phases, 4 plans, 11 requirements (CAT-01..03, CERT-01..03, PROV-01..03, ANS-01/02)

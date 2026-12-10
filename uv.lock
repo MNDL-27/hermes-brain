@@ -497,13 +497,13 @@ name = "hermes-brain"
 version = "1.0.6"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "requests" },
 ]
 
 [package.optional-dependencies]
 dev = [
     { name = "build" },
-    { name = "cryptography" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -515,7 +515,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2.0" },
-    { name = "cryptography", marker = "extra == 'dev'", specifier = ">=42.0.0" },
+    { name = "cryptography", specifier = ">=42.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.14.0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.1.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },

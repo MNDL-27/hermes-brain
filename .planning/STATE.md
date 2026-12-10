@@ -2,17 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.5
 milestone_name: Obsidian Vault Backend
-status: planning
-last_updated: "2026-11-12T23:53:14.855Z"
-last_activity: 2026-11-13
+status: Awaiting next milestone
+stopped_at: v1.4 completed and archived; all defined milestones shipped
+last_updated: "2026-11-29T12:20:47.860Z"
+last_activity: 2026-11-29
+last_activity_desc: Milestone v1.5 completed and archived
+state_head: eb143b3fd6a672017dd4eed17b472f88349cb624
 progress:
   total_phases: 5
-  completed_phases: 3
-  total_plans: 3
-  completed_plans: 3
-  percent: 60
-current_phase: 19
-current_phase_name: Section-Aware References
+  completed_phases: 4
+  total_plans: 5
+  completed_plans: 5
+  percent: 80
+current_phase: 20
+current_phase_name: Offline Signed Entitlement
 ---
 
 # Project State
@@ -22,14 +25,14 @@ current_phase_name: Section-Aware References
 See: .planning/PROJECT.md (updated 2026-11-13)
 
 **Core value:** Persistent, structured long-term memory for Hermes agents across 7 Notion databases with strict secret redaction and zero-overhead non-blocking writes.
-**Current focus:** v1.5 Obsidian Vault Backend — Phase 18 (bidirectional sync and migration) is verified. Phase 19 adds section-aware catalog references. Design decisions are in [2026-11-13-obsidian-vault-backend.md](research/2026-11-13-obsidian-vault-backend.md).
+**Current focus:** v1.5 Obsidian Vault Backend — Phases 16–19 are verified. Phase 20 delivers offline signed entitlement. Design decisions are in [2026-11-13-obsidian-vault-backend.md](research/2026-11-13-obsidian-vault-backend.md).
 
 ## Current Position
 
-Phase: 19 context gathered; ready for planning
+Phase: Milestone v1.5 complete
 Plan: —
-Status: Context gathered; awaiting `/gsd-plan-phase 19`
-Last activity: 2026-11-13 — Phase 19 discussion captured four section decisions
+Status: Awaiting next milestone
+Last activity: 2026-11-29 — Milestone v1.5 completed and archived
 
 
 ## Execution Order (user-confirmed 2026-11-06)
@@ -124,9 +127,8 @@ Resume file: `.planning/milestones/v1.4-MILESTONE-AUDIT.md`
 
 ## Operator Next Steps
 
-- Define v1.5 scope, then start it with `/gsd-new-milestone`.
-- Decide separately on merge to `main`, pushing tags and release; PyPI Trusted Publisher registration remains a one-time manual step.
-- Keep the archived v1.0–v1.4 audits as the release evidence trail.
+
+- Start the next milestone with /gsd-new-milestone
 
 
 ## Completed v1.5 plans
