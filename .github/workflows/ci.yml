@@ -55,7 +55,7 @@ jobs:
       - name: Lint with ruff
         run: ruff check notion_brain tests
       - name: Type-check with mypy
-        run: mypy
+        run: mypy notion_brain tests
 
   coverage:
     runs-on: ubuntu-latest
