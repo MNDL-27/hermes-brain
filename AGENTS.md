@@ -1,18 +1,23 @@
 # AGENTS.md — Autonomous Agent Directives
 
+## No Local Builds — Use GitHub CI
+
+> **STRICT BUILD & TEST POLICY:** NEVER run `./gradlew`, `npm run build`, `tsc`, `pytest`, `docker build`, or full test suites locally on `dockerhost`. All compilation, unit tests, linting, and Docker builds MUST run on GitHub Actions CI. After making changes, commit and push to your working branch, then run `gh run watch` (or `gh run list --limit 3`) to monitor CI. If CI fails, inspect logs with `gh run view <run-id> --log-failed` and fix the issue.
+
 Welcome to `hermes-brain`. Read this file before planning or executing any task.
 
 ---
 
 ## 1. Environment & Verification Commands
 
-- **Python runtime:** Python 3.11+ via `uv` or active virtualenv.
-- **Run test suite:** `uv run pytest` (all 293 tests must pass).
-- **Run single test:** `uv run pytest tests/test_extract.py`
-- **Lint:** `ruff check .`
-- **Typecheck:** `mypy .`
+On `dockerhost`, do NOT run full `pytest`, `ruff`, `mypy`, or package builds locally — push your working branch and verify on GitHub Actions CI (`.github/workflows/ci.yml`) with `gh run watch` / `gh run view <run-id> --log-failed`.
 
-Always run `uv run pytest` and ensure zero failures before proposing a plan or creating a Pull Request.
+- **Python runtime:** Python 3.11+
+- **Run test suite (in CI):** `pytest -q`
+- **Lint (in CI):** `ruff check notion_brain tests`
+- **Typecheck (in CI):** `mypy`
+
+Always ensure GitHub Actions CI passes with zero failures before proposing a plan or merging a Pull Request.
 
 ---
 
