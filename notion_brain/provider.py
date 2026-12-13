@@ -13,12 +13,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import queue
+import tempfile
 import threading
-from dataclasses import replace
+import time
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from . import adapters, bootstrap, brain_cache, extract, helpers, injection, store, update_cache
 from . import catalog as semantic_catalog
@@ -32,6 +35,9 @@ logger = logging.getLogger(__name__)
 # Each rendered entry carries a short value, timestamp and certification
 # label; four entries plus the header stay well inside the warning lane.
 MAX_CONTRADICTION_NOTICE_ENTRIES = 4
+
+OUTBOX_FILENAME = "notion_brain.outbox.jsonl"
+OUTBOX_SCHEMA_VERSION = 1
 
 
 def _message_content_text(content: Any) -> str:
@@ -75,7 +81,10 @@ def _redact_payload(value: Any) -> Any:
     if isinstance(value, str):
         return S.redact_secrets(value)
     if isinstance(value, dict):
-        return {k: _redact_payload(v) for k, v in value.items()}
+        return {
+            _redact_payload(k) if isinstance(k, str) else k: _redact_payload(v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [_redact_payload(item) for item in value]
     if isinstance(value, tuple):
@@ -121,6 +130,12 @@ def _merge_adapter_entries(
 class NotionBrainProvider:
     """Notion-backed long-term memory for Hermes."""
 
+    SYNC_QUEUE_SIZE = 1000
+    SYNC_DRAIN_TIMEOUT_SECONDS = 30.0
+    SYNC_JOIN_TIMEOUT_SECONDS = 5.0
+    SYNC_DRAIN_POLL_SECONDS = 0.05
+    OUTBOX_COPY_CHUNK_BYTES = 64 * 1024
+
     def __init__(self) -> None:
         # Set by initialize()
         self._session_id: str = ""
@@ -131,7 +146,8 @@ class NotionBrainProvider:
         # Background sync state
         self._sync_lock = threading.Lock()
         self._sync_thread: threading.Thread | None = None
-        self._sync_queue: queue.Queue = queue.Queue()
+        self._sync_queue: queue.Queue = queue.Queue(maxsize=self.SYNC_QUEUE_SIZE)
+        self._outbox_lock = threading.Lock()
 
         # Prefetch cache
         self._prefetch_cache: str = ""
@@ -236,6 +252,8 @@ class NotionBrainProvider:
                 # A delayed worker must not re-read through module globals after
                 # another provider (or test) has installed different state.
                 self._trigger_auto_disk_sync(mem_text, user_text)
+            if any(self._db_ids.values()):
+                self._schedule_outbox_replay()
 
     def system_prompt_block(self) -> str:
         return (
@@ -350,77 +368,398 @@ class NotionBrainProvider:
         }
 
     def _worker_loop(self) -> None:
-        while True:
-            with self._sync_lock:
-                try:
-                    task = self._sync_queue.get_nowait()
-                except queue.Empty:
-                    self._sync_thread = None
-                    break
-            func, args, kwargs = task
-            try:
-                func(*args, **kwargs)
-            except Exception as exc:
-                logger.error(
-                    "NotionBrainProvider sync worker error: %s", S.redact_secrets(str(exc))
-                )
-            finally:
-                self._sync_queue.task_done()
-
-    def _process_sync_turn(self, user_content: str, assistant_content: str) -> None:
         try:
-            entries = extract.classify_turn(user_content, assistant_content)
-            for entry in entries:
-                if isinstance(entry, S.BrainEntry):
-                    entry.source_session_id = self._session_id
-                    self._store_entry(entry.normalized())
-                else:
-                    self._store_entry(entry)
+            while True:
+                with self._sync_lock:
+                    try:
+                        task = self._sync_queue.get_nowait()
+                    except queue.Empty:
+                        # Clear the reference before releasing the lock. A producer
+                        # can then start a replacement without racing an empty exit.
+                        if self._sync_thread is threading.current_thread():
+                            self._sync_thread = None
+                        break
+                try:
+                    func, args, kwargs = task
+                    func(*args, **kwargs)
+                except BaseException as exc:
+                    # A task must never strand later accepted writes, even when it
+                    # raises KeyboardInterrupt/SystemExit rather than Exception.
+                    logger.error(
+                        "NotionBrainProvider sync worker error: %s",
+                        S.redact_secrets(str(exc)),
+                    )
+                finally:
+                    self._sync_queue.task_done()
+        finally:
+            with self._sync_lock:
+                # An older worker must not clear a replacement's live reference.
+                if self._sync_thread is threading.current_thread():
+                    self._sync_thread = None
+
+    def _ensure_sync_worker_locked(self) -> threading.Thread:
+        """Start a worker if needed; ``_sync_lock`` must be held."""
+        current = self._sync_thread
+        if current is not None and current.is_alive():
+            return current
+        worker = threading.Thread(
+            target=self._worker_loop,
+            daemon=True,
+            name="notion-brain-sync-worker",
+        )
+        self._sync_thread = worker
+        try:
+            worker.start()
+        except BaseException:
+            if self._sync_thread is worker:
+                self._sync_thread = None
+            raise
+        return worker
+
+    def _enqueue_sync_task(
+        self,
+        func: Any,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+    ) -> bool:
+        """Admit one task without blocking or doing I/O under ``_sync_lock``."""
+        accepted = False
+        failure: Exception | None = None
+        with self._sync_lock:
+            try:
+                # Start before put: a Thread.start failure cannot strand an item
+                # which was already accepted. The worker cannot run until we unlock.
+                self._ensure_sync_worker_locked()
+                self._sync_queue.put_nowait((func, args, kwargs or {}))
+            except queue.Full:
+                pass
+            except Exception as exc:
+                failure = exc
+            else:
+                accepted = True
+        if failure is not None:
+            logger.error(
+                "NotionBrainProvider could not start/admit sync work: %s",
+                S.redact_secrets(str(failure)),
+            )
+        return accepted
+
+    def _refresh_prefetch_after_sync(self) -> None:
+        try:
             self._prefetch_cache = ""
             self.prefetch()
-            logger.debug("NotionBrainProvider: sync turn complete")
         except Exception as exc:
-            logger.error("NotionBrainProvider sync error: %s", S.redact_secrets(str(exc)))
+            logger.error(
+                "NotionBrainProvider post-sync prefetch failed: %s",
+                S.redact_secrets(str(exc)),
+            )
+
+    def _store_entry_with_outbox(self, entry: Any) -> None:
+        """Store one entry, or durably retain only that normalized entry."""
+        try:
+            self._store_entry(entry)
+        except Exception as exc:
+            logger.error(
+                "NotionBrainProvider entry sync failed; using outbox: %s",
+                S.redact_secrets(str(exc)),
+            )
+            if not isinstance(entry, S.BrainEntry):
+                # Existing callers may use successful test doubles. They remain
+                # supported, but an arbitrary object cannot be represented in JSONL.
+                logger.error("NotionBrainProvider cannot outbox a non-BrainEntry value")
+                return
+            # An append failure deliberately escapes: later entries must not be
+            # allowed to overtake a record whose durability is unknown.
+            self._append_outbox_entry(entry)
+
+    def _process_sync_turn(self, user_content: str, assistant_content: str) -> None:
+        session_id = self._session_id
+        try:
+            entries = extract.classify_turn(user_content, assistant_content)
+        except Exception as exc:
+            logger.error(
+                "NotionBrainProvider turn classification failed; using outbox: %s",
+                S.redact_secrets(str(exc)),
+            )
+            self._append_outbox_turn(user_content, assistant_content, session_id)
+            return
+
+        for entry in entries:
+            if isinstance(entry, S.BrainEntry):
+                entry.source_session_id = session_id
+                entry = entry.normalized()
+            self._store_entry_with_outbox(entry)
+        self._refresh_prefetch_after_sync()
+        logger.debug("NotionBrainProvider: sync turn complete")
 
     def sync_turn(self, *args, **kwargs) -> None:
         """Background sync after a turn. Called by Hermes after each response."""
         user_content = args[0] if len(args) > 0 else kwargs.get("user_content", "")
         assistant_content = args[1] if len(args) > 1 else kwargs.get("assistant_content", "")
-        with self._sync_lock:
-            self._sync_queue.put((self._process_sync_turn, (user_content, assistant_content), {}))
-            if self._sync_thread is None or not self._sync_thread.is_alive():
-                self._sync_thread = threading.Thread(
-                    target=self._worker_loop,
-                    daemon=True,
-                    name="notion-brain-sync-worker",
-                )
-                self._sync_thread.start()
+        accepted = self._enqueue_sync_task(
+            self._process_sync_turn, (user_content, assistant_content)
+        )
+        if not accepted:
+            # Immediate spilling could replay this newer turn before older accepted
+            # writes. Apply explicit backpressure instead of doing any inline work.
+            raise queue.Full(
+                "NotionBrainProvider sync queue is unavailable; turn was not accepted"
+            )
 
     def _trigger_auto_disk_sync(self, mem_text: str = "", user_text: str = "") -> None:
         """Queue a background task to sync local disk memory files to Notion."""
-        with self._sync_lock:
-            self._sync_queue.put(
-                (self._sync_disk_memories, (mem_text, user_text), {})
-            )
-            if self._sync_thread is None or not self._sync_thread.is_alive():
-                self._sync_thread = threading.Thread(
-                    target=self._worker_loop,
-                    daemon=True,
-                    name="notion-brain-sync-worker",
-                )
-                self._sync_thread.start()
+        if not self._enqueue_sync_task(self._sync_disk_memories, (mem_text, user_text)):
+            # The source files remain available for a later initialization/sync.
+            logger.warning("NotionBrainProvider disk sync deferred: sync queue unavailable")
 
     def _dispatch_update_refresh(self) -> None:
         """Queue a background update-check refresh on the existing sync worker (CHK-02)."""
-        with self._sync_lock:
-            self._sync_queue.put((update_cache.refresh, (self._hermes_home,), {}))
-            if self._sync_thread is None or not self._sync_thread.is_alive():
-                self._sync_thread = threading.Thread(
-                    target=self._worker_loop,
-                    daemon=True,
-                    name="notion-brain-sync-worker",
-                )
-                self._sync_thread.start()
+        if not self._enqueue_sync_task(update_cache.refresh, (self._hermes_home,)):
+            # Refresh remains best-effort and update_cache.refresh keeps its own
+            # never-raises contract when the task is admitted.
+            logger.warning("NotionBrainProvider update refresh deferred: sync queue unavailable")
+
+    def _outbox_path(self) -> Path | None:
+        if not self._hermes_home:
+            return None
+        return Path(self._hermes_home) / OUTBOX_FILENAME
+
+    def _append_outbox_entry(self, entry: S.BrainEntry) -> bool:
+        normalized = entry.normalized()
+        return self._append_outbox_record({
+            "version": OUTBOX_SCHEMA_VERSION,
+            "type": "entry",
+            "entry": asdict(normalized),
+        })
+
+    def _append_outbox_turn(
+        self, user_content: str, assistant_content: str, source_session_id: str
+    ) -> bool:
+        return self._append_outbox_record({
+            "version": OUTBOX_SCHEMA_VERSION,
+            "type": "turn",
+            "user": user_content,
+            "assistant": assistant_content,
+            "source_session_id": source_session_id,
+        })
+
+    def _append_outbox_record(self, record: dict[str, Any]) -> bool:
+        """Append one redacted record, returning False only when no home exists."""
+        path = self._outbox_path()
+        if path is None:
+            logger.error("NotionBrainProvider outbox append failed: no hermes_home")
+            return False
+        # Redact nested values *and* mapping keys before any bytes reach disk.
+        # Serialization/open/write/fsync errors intentionally reach direct callers.
+        line = (
+            json.dumps(
+                _redact_payload(record),
+                ensure_ascii=False,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        with self._outbox_lock:
+            separator = b""
+            try:
+                with path.open("rb") as existing:
+                    existing.seek(0, os.SEEK_END)
+                    if existing.tell():
+                        existing.seek(-1, os.SEEK_END)
+                        if existing.read(1) != b"\n":
+                            separator = b"\n"
+            except FileNotFoundError:
+                pass
+            descriptor = os.open(
+                path,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o600,
+            )
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "ab") as handle:
+                handle.write(separator + line)
+                handle.flush()
+                os.fsync(handle.fileno())
+        return True
+
+    def _schedule_outbox_replay(self) -> None:
+        if not self._enqueue_sync_task(self._replay_outbox):
+            # No destructive replay work has started, so the source remains intact.
+            logger.warning("NotionBrainProvider outbox replay deferred: sync queue unavailable")
+
+    def _replay_outbox_turn(
+        self, user_content: str, assistant_content: str, source_session_id: str
+    ) -> None:
+        """Replay a raw turn without recursively appending failure records."""
+        entries = extract.classify_turn(user_content, assistant_content)
+        for entry in entries:
+            if isinstance(entry, S.BrainEntry):
+                entry.source_session_id = source_session_id
+                entry = entry.normalized()
+            self._store_entry(entry)
+        self._refresh_prefetch_after_sync()
+
+    def _replay_outbox_record(self, raw_record: bytes) -> None:
+        record = json.loads(raw_record.decode("utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError("outbox record is not an object")
+
+        # Compatibility with the original unversioned dataclasses.asdict entry
+        # format keeps previously written dead-letter records replayable.
+        if "version" not in record and "type" not in record:
+            self._store_entry(S.BrainEntry(**record).normalized())
+            return
+        if record.get("version") != OUTBOX_SCHEMA_VERSION:
+            raise ValueError("unsupported outbox record version")
+
+        record_type = record.get("type")
+        if record_type == "entry":
+            payload = record.get("entry")
+            if not isinstance(payload, dict):
+                raise ValueError("entry outbox record has no entry object")
+            self._store_entry(S.BrainEntry(**payload).normalized())
+            return
+        if record_type == "turn":
+            user = record.get("user")
+            assistant = record.get("assistant")
+            session_id = record.get("source_session_id", "")
+            if (
+                not isinstance(user, str)
+                or not isinstance(assistant, str)
+                or not isinstance(session_id, str)
+            ):
+                raise ValueError("turn outbox record has invalid content")
+            self._replay_outbox_turn(user, assistant, session_id)
+            return
+        raise ValueError("unknown outbox record type")
+
+    def _copy_outbox_bytes(self, source: IO[bytes], destination: IO[bytes]) -> int:
+        """Copy a stream in bounded chunks and return its byte count."""
+        copied = 0
+        while True:
+            chunk = source.read(self.OUTBOX_COPY_CHUNK_BYTES)
+            if not chunk:
+                return copied
+            destination.write(chunk)
+            copied += len(chunk)
+
+    def _replay_outbox(self) -> None:
+        """Replay and compact the outbox while preserving concurrent appends.
+
+        This is for a single writing process/provider: ``_outbox_lock`` is not
+        cross-process locking. Replay is best-effort and at-least-once, never
+        exactly-once; a crash after a network write but before ``os.replace``
+        can repeat that write on the next replay.
+        """
+        path = self._outbox_path()
+        if path is None:
+            return
+
+        snapshot_path: Path | None = None
+        remaining_path: Path | None = None
+        final_path: Path | None = None
+        try:
+            # Freeze a byte prefix while appends are excluded. The snapshot and
+            # all temporary files are created by mkstemp/NamedTemporaryFile (0600).
+            with self._outbox_lock:
+                try:
+                    source = path.open("rb")
+                except FileNotFoundError:
+                    return
+                with source:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w+b",
+                        prefix=f"{OUTBOX_FILENAME}.snapshot.",
+                        dir=path.parent,
+                        delete=False,
+                    ) as snapshot:
+                        snapshot_path = Path(snapshot.name)
+                        snapshot_size = self._copy_outbox_bytes(source, snapshot.file)
+
+            # Network/classification runs without the outbox lock so new appends
+            # can proceed. Failed and malformed records retain their original bytes.
+            with tempfile.NamedTemporaryFile(
+                mode="w+b",
+                prefix=f"{OUTBOX_FILENAME}.remaining.",
+                dir=path.parent,
+                delete=False,
+            ) as remaining:
+                remaining_path = Path(remaining.name)
+                assert snapshot_path is not None
+                with snapshot_path.open("rb") as snapshot:
+                    for raw_record in snapshot:
+                        if not raw_record.strip():
+                            continue
+                        try:
+                            self._replay_outbox_record(raw_record)
+                        except Exception as exc:
+                            logger.warning(
+                                "NotionBrainProvider outbox record deferred: %s",
+                                S.redact_secrets(str(exc)),
+                            )
+                            remaining.write(raw_record)
+                remaining.flush()
+                remaining.seek(0, os.SEEK_END)
+                survivor_bytes = remaining.tell()
+                remaining.seek(0)
+
+                # Append exclusion is required again while survivors and the tail
+                # after the snapshot are installed as one atomic replacement.
+                with self._outbox_lock:
+                    replace_live = False
+                    with path.open("rb") as live:
+                        live.seek(0, os.SEEK_END)
+                        live_size = live.tell()
+                        if live_size < snapshot_size:
+                            raise OSError("outbox shrank during single-provider replay")
+                        appended_bytes = live_size - snapshot_size
+                        if survivor_bytes or appended_bytes:
+                            separator_needed = False
+                            if survivor_bytes and appended_bytes:
+                                remaining.seek(survivor_bytes - 1)
+                                live.seek(snapshot_size)
+                                separator_needed = (
+                                    remaining.read(1) != b"\n"
+                                    and live.read(1) != b"\n"
+                                )
+                            remaining.seek(0)
+                            with tempfile.NamedTemporaryFile(
+                                mode="w+b",
+                                prefix=f"{OUTBOX_FILENAME}.final.",
+                                dir=path.parent,
+                                delete=False,
+                            ) as final:
+                                final_path = Path(final.name)
+                                self._copy_outbox_bytes(remaining.file, final.file)
+                                # Add only a missing boundary; a tail already
+                                # beginning with a newline needs no blank record.
+                                if separator_needed:
+                                    final.write(b"\n")
+                                live.seek(snapshot_size)
+                                self._copy_outbox_bytes(live, final.file)
+                                final.flush()
+                                os.fsync(final.fileno())
+                            replace_live = True
+                    if replace_live:
+                        assert final_path is not None
+                        os.replace(final_path, path)
+                        final_path = None
+                    else:
+                        path.unlink()
+        finally:
+            for temporary_path in (snapshot_path, remaining_path, final_path):
+                if temporary_path is None:
+                    continue
+                try:
+                    temporary_path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    logger.warning(
+                        "NotionBrainProvider could not remove replay temp file: %s",
+                        S.redact_secrets(str(exc)),
+                    )
 
     def _sync_disk_memories(self, mem_text: str | None = None, user_text: str | None = None) -> None:
         """Read local disk memories and persist them to Notion if modified."""
@@ -488,40 +827,113 @@ class NotionBrainProvider:
         with self._prefetch_lock:
             self._prefetch_cache = ""
 
-    def on_session_end(self, *args, **kwargs) -> None:
-        """Called when Hermes session ends. Wait for pending sync, then
-        optionally write a session-summary entry from inline messages."""
-        self._sync_queue.join()
-        with self._sync_lock:
-            if self._sync_thread and self._sync_thread.is_alive():
-                self._sync_thread.join(timeout=5.0)
-                self._sync_thread = None
+    def _sync_unfinished_tasks(self) -> int:
+        with self._sync_queue.mutex:
+            return self._sync_queue.unfinished_tasks
 
-        messages = args[0] if args else kwargs.get("messages")
-        if messages:
-            try:
-                self._write_session_summary(messages)
-            except Exception as exc:
+    def _drain_sync_queue(self) -> bool:
+        """Drain accepted work until completion or a monotonic deadline."""
+        deadline = time.monotonic() + max(0.0, self.SYNC_DRAIN_TIMEOUT_SECONDS)
+        drained = False
+        while True:
+            failure: Exception | None = None
+            timed_out = False
+            pending = 0
+            with self._sync_lock:
+                pending = self._sync_unfinished_tasks()
+                if not pending:
+                    drained = True
+                else:
+                    worker = self._sync_thread
+                    if worker is None or not worker.is_alive():
+                        try:
+                            self._ensure_sync_worker_locked()
+                        except Exception as exc:
+                            failure = exc
+                    timed_out = time.monotonic() >= deadline
+
+            if failure is not None:
                 logger.error(
-                    "NotionBrainProvider session summary failed: %s",
-                    S.redact_secrets(str(exc)),
+                    "NotionBrainProvider could not replace sync worker: %s",
+                    S.redact_secrets(str(failure)),
                 )
+                break
+            if drained:
+                break
+            if timed_out:
+                logger.warning(
+                    "NotionBrainProvider sync drain timed out with %d pending task(s)",
+                    pending,
+                )
+                break
 
-    def _write_session_summary(self, messages: list[dict[str, Any]]) -> None:
-        """Write conversation messages as a redacted session-summary entry."""
+            remaining = max(0.0, deadline - time.monotonic())
+            with self._sync_queue.all_tasks_done:
+                if self._sync_queue.unfinished_tasks:
+                    self._sync_queue.all_tasks_done.wait(
+                        timeout=max(
+                            0.0,
+                            min(self.SYNC_DRAIN_POLL_SECONDS, remaining),
+                        )
+                    )
+
+        # Joining under _sync_lock would prevent the worker's empty-queue exit.
+        # The worker owns reference cleanup; never clear a live thread here.
+        with self._sync_lock:
+            worker = self._sync_thread
+        if (
+            worker is not None
+            and worker is not threading.current_thread()
+            and worker.is_alive()
+        ):
+            join_deadline = time.monotonic() + max(
+                0.0, self.SYNC_JOIN_TIMEOUT_SECONDS
+            )
+            while worker.is_alive():
+                remaining = join_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                worker.join(timeout=remaining)
+        return drained
+
+    def on_session_end(self, *args, **kwargs) -> None:
+        """Queue an optional summary behind prior writes, then boundedly drain."""
+        messages = args[0] if args else kwargs.get("messages")
+        summary_accepted = True
+        if messages:
+            summary_accepted = self._enqueue_sync_task(
+                self._write_session_summary, (messages,)
+            )
+
+        drained = self._drain_sync_queue()
+        if messages and not summary_accepted:
+            if not drained:
+                # Do not spill a newer summary ahead of older non-terminal work.
+                raise queue.Full(
+                    "NotionBrainProvider summary was not accepted and older "
+                    "sync work did not drain; summary was not persisted"
+                )
+            # Only a complete drain establishes ordering for direct persistence.
+            self._append_outbox_entry(self._session_summary_entry(messages))
+
+    def _session_summary_entry(
+        self, messages: list[dict[str, Any]]
+    ) -> S.BrainEntry:
         parts = [
             f"{msg.get('role', '')}: {S.redact_secrets(_message_content_text(msg.get('content')))}"
             for msg in messages
         ]
-        text = "\n".join(parts)
-        entry = S.BrainEntry(
+        return S.BrainEntry(
             domain="memory",
             title="Session summary",
-            content=text,
+            content="\n".join(parts),
             kind="note",
             source_session_id=self._session_id,
         ).normalized()
-        self._store_entry(entry)
+
+    def _write_session_summary(self, messages: list[dict[str, Any]]) -> None:
+        """Write a redacted summary with the same per-entry outbox behavior."""
+        self._store_entry_with_outbox(self._session_summary_entry(messages))
 
     def shutdown(self) -> None:
         """Clean shutdown."""
