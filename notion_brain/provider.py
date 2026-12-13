@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, IO
 
 from . import adapters, bootstrap, brain_cache, extract, helpers, injection, store, update_cache
 from . import catalog as semantic_catalog
@@ -634,7 +634,7 @@ class NotionBrainProvider:
             return
         raise ValueError("unknown outbox record type")
 
-    def _copy_outbox_bytes(self, source: BinaryIO, destination: BinaryIO) -> int:
+    def _copy_outbox_bytes(self, source: IO[bytes], destination: IO[bytes]) -> int:
         """Copy a stream in bounded chunks and return its byte count."""
         copied = 0
         while True:
