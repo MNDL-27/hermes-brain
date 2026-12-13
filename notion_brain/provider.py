@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, IO
+from typing import IO, Any
 
 from . import adapters, bootstrap, brain_cache, extract, helpers, injection, store, update_cache
 from . import catalog as semantic_catalog
