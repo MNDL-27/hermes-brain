@@ -42,11 +42,17 @@ See [Automatic Capture](../README.md#automatic-capture) in the README for the fu
 
 **Fix:** none today — the redactor runs blindly to avoid leaks. If you need to store a non-secret string that matches the pattern, rename the variable (e.g. `api_key` → `apiKey` in your example).
 
-## 5. "Background sync is silent on errors"
+## 5. "Background sync failed or memories are missing after a restart"
 
-**Cause:** by design. The daemon thread logs failures to stderr but does not surface them to the agent loop — surfacing them would block the agent on transient Notion outages.
+**Cause:** background classification and Notion writes log failures instead of blocking the agent loop. Classification failure or a failed entry store can leave work in the local recovery outbox. A full sync queue instead raises `queue.Full` as explicit backpressure; that rejected turn is not spilled to the outbox or written synchronously.
 
-**Fix:** check stderr or run `python -m notion_brain health` to see the current sync state. If failures persist for more than a few minutes, the Notion token has likely been revoked — re-issue and re-share.
+**Fix:**
+
+1. Check stderr for `NotionBrainProvider` messages about sync admission, worker, store, outbox, replay, or drain failures, and handle any `queue.Full` by retrying after older work drains. Persistent Notion errors may mean the token was revoked or the integration was unshared. A session-summary fallback which cannot drain older work raises `queue.Full` without appending the summary out of order.
+2. Look for `$HERMES_HOME/notion_brain.outbox.jsonl`. This versioned, redacted JSONL file contains normalized entries and raw turns from classification failures awaiting recovery. Do not delete or edit it while the provider is running. If no `hermes_home` was configured, there is no outbox destination.
+3. Start the provider again with a valid configuration and databases available. Initialization queues replay automatically. Successful records are removed; failed or malformed records remain in their original order, and appends made during replay are preserved for a later pass. Legacy unterminated final records are newline-separated from later appends during append and compaction.
+
+`python -m notion_brain health` can diagnose workspace configuration, but a healthy report or a drained worker is **not proof of exactly-once delivery**. Replay is single-provider, best-effort, and at-least-once: a crash can repeat a completed remote write, and queued-but-unprocessed in-memory work can still be lost on `SIGKILL` or process death. For critical facts, verify the destination or use `notion_brain_remember` and confirm its result.
 
 ## 6. "`pip install hermes-brain` fails"
 
