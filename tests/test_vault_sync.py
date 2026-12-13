@@ -144,10 +144,11 @@ def test_ingest_error_isolation_and_redaction(monkeypatch, tmp_path):
     assert "[REDACTED_SECRET]" in result["errors"][0]
 
 
-def test_bootstrap_exports_and_skips(monkeypatch, tmp_path):
+def test_bootstrap_exports_and_skips(monkeypatch, tmp_path, signed_license):
     home = _home(tmp_path)
     vault = _vault(tmp_path)
-    (home / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    home.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(home)
     monkeypatch.setattr(
         "notion_brain.bootstrap._load_cache", lambda path: {"db_memory": "db1"}
     )
@@ -179,10 +180,11 @@ def test_bootstrap_exports_and_skips(monkeypatch, tmp_path):
     assert state["bootstrap"]["page_ids"] == ["page-1"]
 
 
-def test_bootstrap_dry_run_writes_nothing(monkeypatch, tmp_path):
+def test_bootstrap_dry_run_writes_nothing(monkeypatch, tmp_path, signed_license):
     home = _home(tmp_path)
     vault = _vault(tmp_path)
-    (home / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    home.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(home)
     monkeypatch.setattr(
         "notion_brain.bootstrap._load_cache", lambda path: {"db_memory": "db1"}
     )
@@ -207,10 +209,11 @@ def test_bootstrap_requires_entitlement(tmp_path):
         vault_sync.bootstrap(home, vault)
 
 
-def test_status_reports_health_and_state(tmp_path):
+def test_status_reports_health_and_state(tmp_path, signed_license):
     home = _home(tmp_path)
     vault = _vault(tmp_path)
-    (home / "hermes_brain.license").write_text("stub", encoding="utf-8")
+    home.joinpath("hermes_brain.license").parent.mkdir(parents=True, exist_ok=True)
+    signed_license(home)
     adapter = ObsidianVaultAdapter(vault)
     adapter.remember({"title": "Fact", "content": "Body"})
     state = vault_sync.empty_state()

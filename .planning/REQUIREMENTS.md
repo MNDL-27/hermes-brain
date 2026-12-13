@@ -36,7 +36,7 @@ Derived from the confirmed v1.5 design decisions in [2026-11-13-obsidian-vault-b
 | SYNC-01 | Phase 18 | Verified — bootstrap export and idempotent re-runs |
 | SYNC-02 | Phase 18 | Verified — ingest with hash dedupe, truth levels and redaction |
 | SYNC-03 | Phase 17 | Verified — path resolution and vault status |
-| REF-01 | Phase 19 | Pending |
+| REF-01 | Phase 19 | Verified — section locators, vault confinement, retrieval, fallback and warning covered by Phase 19 verification |
 | ENT-01 | Phase 20 | Pending |
 
 **Coverage:**

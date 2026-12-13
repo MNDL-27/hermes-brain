@@ -175,7 +175,7 @@ def mirror(dry_run: bool = False) -> dict:
         item["_digest"] = digest
         pending.append(item)
 
-    result = {
+    result: dict = {
         "scanned": len(entries),
         "pending": len(pending),
         "skipped": skipped,

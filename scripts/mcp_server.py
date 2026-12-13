@@ -110,7 +110,7 @@ def vault_search(query: str, limit: int = 8) -> list[dict]:
     terms = [t for t in re.split(r"\s+", query.lower()) if t]
     if not terms:
         return []
-    hits = []
+    hits: list[dict] = []
     for path in _vault_notes():
         try:
             text = path.read_text(errors="ignore")
@@ -256,6 +256,7 @@ def handle(request: dict) -> dict:
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
+            payload: str | list
             if name == "brain_search":
                 payload = search(args.get("query", ""), int(args.get("limit", 8)))
             elif name == "brain_list":

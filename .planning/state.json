@@ -21,18 +21,18 @@
     {
       "number": "19",
       "name": "Section-Aware References",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "20",
       "name": "Offline Signed Entitlement",
-      "status": "pending"
+      "status": "in_progress"
     }
   ],
   "next": {
-    "command": "/gsd-plan-phase 19",
-    "label": "Plan Phase 19 section-aware references",
-    "reason": "Phase 19 context is gathered: path + separate section resolver, section-only retrieval, literal+slug matching, and concatenated duplicates."
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-11-13T00:00:00Z"
+  "updated_at": "2026-11-29T12:20:47.880Z"
 }
