@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 
 import pytest
 
@@ -884,7 +884,7 @@ def test_replay_streams_files_without_read_text_or_whole_file_reads(
     def guarded_open(path: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
         stream = real_path_open(path, mode, *args, **kwargs)
         if "r" in mode and "b" in mode:
-            return _BoundedBinaryReader(stream)
+            return _BoundedBinaryReader(cast(BinaryIO, stream))
         return stream
 
     def forbidden_read(*_args: Any, **_kwargs: Any) -> None:

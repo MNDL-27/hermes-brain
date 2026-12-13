@@ -624,7 +624,11 @@ class NotionBrainProvider:
             user = record.get("user")
             assistant = record.get("assistant")
             session_id = record.get("source_session_id", "")
-            if not all(isinstance(value, str) for value in (user, assistant, session_id)):
+            if (
+                not isinstance(user, str)
+                or not isinstance(assistant, str)
+                or not isinstance(session_id, str)
+            ):
                 raise ValueError("turn outbox record has invalid content")
             self._replay_outbox_turn(user, assistant, session_id)
             return
@@ -671,7 +675,7 @@ class NotionBrainProvider:
                         delete=False,
                     ) as snapshot:
                         snapshot_path = Path(snapshot.name)
-                        snapshot_size = self._copy_outbox_bytes(source, snapshot)
+                        snapshot_size = self._copy_outbox_bytes(source, snapshot.file)
 
             # Network/classification runs without the outbox lock so new appends
             # can proceed. Failed and malformed records retain their original bytes.
@@ -727,13 +731,13 @@ class NotionBrainProvider:
                                 delete=False,
                             ) as final:
                                 final_path = Path(final.name)
-                                self._copy_outbox_bytes(remaining, final)
+                                self._copy_outbox_bytes(remaining.file, final.file)
                                 # Add only a missing boundary; a tail already
                                 # beginning with a newline needs no blank record.
                                 if separator_needed:
                                     final.write(b"\n")
                                 live.seek(snapshot_size)
-                                self._copy_outbox_bytes(live, final)
+                                self._copy_outbox_bytes(live, final.file)
                                 final.flush()
                                 os.fsync(final.fileno())
                             replace_live = True
