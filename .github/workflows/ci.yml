@@ -74,9 +74,7 @@ jobs:
       - name: Measure package coverage
         run: pytest --cov=notion_brain --cov-report=xml
       - name: Coverage ratchet gate
-        run: |
-          # Baseline measurement: floor will be locked from this CI run before merging.
-          python3 scripts/coverage.py --kind cobertura --file coverage.xml --threshold 0 --name hermes-brain
+        run: python3 scripts/coverage.py --kind cobertura --file coverage.xml --threshold 82 --name hermes-brain
       - name: Upload coverage
         uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
         with:
@@ -107,7 +105,7 @@ jobs:
           python -m venv /tmp/hb-smoke
           /tmp/hb-smoke/bin/pip install --quiet dist/*.whl
           /tmp/hb-smoke/bin/hermes-brain --help > /dev/null
-          /tmp/hb-smoke/bin/python -c "import notion_brain, pathlib; p = pathlib.Path(notion_brain.__file__).resolve(); assert 'site-packages' in str(p), p; print('Imported wheel:', p)"
+          /tmp/hb-smoke/bin/python -I -c "import notion_brain, pathlib; p = pathlib.Path(notion_brain.__file__).resolve(); assert 'site-packages' in str(p), p; print('Imported wheel:', p)"
 
   security:
     name: Security scan
